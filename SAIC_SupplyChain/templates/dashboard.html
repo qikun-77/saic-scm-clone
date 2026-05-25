@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>上汽供应链风险预警与智能补货系统</title>
+    <script src="https://cdn.bootcdn.net/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Microsoft YaHei', Arial, sans-serif; background: #0d1117; color: #c9d1d9; }
+        .header { background: #161b22; border-bottom: 1px solid #30363d; padding: 15px 30px; display: flex; justify-content: space-between; align-items: center; }
+        .header h1 { font-size: 18px; }
+        .status { color: #3fb950; font-size: 13px; }
+        .status span { display: inline-block; width: 8px; height: 8px; background: #3fb950; border-radius: 50%; margin-right: 6px; }
+        .stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 15px; padding: 20px; max-width: 1500px; margin: 0 auto; }
+        .stat { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 18px; }
+        .stat .label { font-size: 11px; color: #8b949e; text-transform: uppercase; letter-spacing: 1px; }
+        .stat .value { font-size: 28px; font-weight: bold; margin-top: 6px; }
+        .stat.red .value { color: #f85149; }
+        .stat.green .value { color: #3fb950; }
+        .stat.blue .value { color: #58a6ff; }
+        .stat.yellow .value { color: #d2991d; }
+        .grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 15px; padding: 0 20px 20px; max-width: 1500px; margin: 0 auto; }
+        .card { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 16px; }
+        .card h3 { font-size: 13px; color: #8b949e; margin-bottom: 12px; text-transform: uppercase; letter-spacing: 1px; }
+        .card.full { grid-column: 1 / -1; }
+        .card.span2 { grid-column: span 2; }
+        table { width: 100%; border-collapse: collapse; font-size: 12px; }
+        th { text-align: left; padding: 8px; color: #8b949e; font-weight: 500; border-bottom: 1px solid #30363d; font-size: 11px; }
+        td { padding: 7px 8px; border-bottom: 1px solid #21262d; }
+        tr:hover { background: #1c2129; }
+        .badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 600; }
+        .badge-high { background: rgba(248,81,73,0.2); color: #f85149; }
+        .badge-mid { background: rgba(210,153,29,0.2); color: #d2991d; }
+        .badge-low { background: rgba(63,185,80,0.2); color: #3fb950; }
+        .badge-warn { background: rgba(248,81,73,0.2); color: #f85149; }
+        .scroll { max-height: 380px; overflow-y: auto; }
+        .scroll::-webkit-scrollbar { width: 4px; }
+        .scroll::-webkit-scrollbar-thumb { background: #30363d; border-radius: 2px; }
+        .alert { padding: 8px 10px; border-left: 3px solid #f85149; margin-bottom: 6px; background: rgba(248,81,73,0.05); border-radius: 0 6px 6px 0; font-size: 12px; }
+        .alert.warn { border-color: #d2991d; background: rgba(210,153,29,0.05); }
+        .alert .time { color: #8b949e; font-size: 10px; }
+        .alert .msg { margin-top: 3px; }
+        canvas { max-height: 250px; }
+        .flash { animation: flash 0.8s; }
+        @keyframes flash { 0% { background: rgba(248,81,73,0.2); } 100% { background: transparent; } }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <div>
+            <h1>🚛 上汽供应链风险预警与智能补货系统</h1>
+            <div style="font-size:11px;color:#8b949e;margin-top:2px;">SAIC Supply Chain Risk Early Warning System</div>
+        </div>
+        <div class="status"><span></span><span id="statusText">系统运行中</span></div>
+    </div>
+
+    <div class="stats" id="stats"></div>
+
+    <div class="grid">
+        <div class="card">
+            <h3>⚠️ 供应商风险 TOP10</h3>
+            <div class="scroll"><table><thead><tr><th>供应商</th><th>区域</th><th>风险</th><th>订单</th></tr></thead><tbody id="supplierBody"></tbody></table></div>
+        </div>
+
+        <div class="card">
+            <h3>📦 实时订单流入</h3>
+            <div class="scroll"><table><thead><tr><th>时间</th><th>零件</th><th>供应商</th><th>风险</th></tr></thead><tbody id="orderBody"></tbody></table></div>
+        </div>
+
+        <div class="card">
+            <h3>🚨 实时报警</h3>
+            <div class="scroll" id="alertsBody"></div>
+        </div>
+
+        <div class="card">
+            <h3>🗺️ 区域风险分布</h3>
+            <canvas id="regionChart"></canvas>
+        </div>
+
+        <div class="card">
+            <h3>🚢 运输方式风险</h3>
+            <canvas id="transportChart"></canvas>
+        </div>
+
+        <div class="card">
+            <h3>📊 零部件库存水位</h3>
+            <div class="scroll"><table><thead><tr><th>零部件</th><th>当前</th><th>安全</th><th>状态</th></tr></thead><tbody id="invBody"></tbody></table></div>
+        </div>
+
+        <div class="card full">
+            <h3>📈 风险趋势</h3>
+            <canvas id="trendChart" style="max-height:180px;"></canvas>
+        </div>
+    </div>
+
+    <script>
+        let riskHistory = [];
+        let regionChart, transportChart, trendChart;
+
+        function refresh() {
+            fetch('/api/dashboard')
+                .then(r => r.json())
+                .then(d => {
+                    updateStats(d.stats);
+                    updateSuppliers(d.suppliers);
+                    updateOrders(d.orders);
+                    updateAlerts(d.alerts);
+                    updateInventory(d.inventory);
+                    drawRegionChart(d.regions);
+                    drawTransportChart(d.transports);
+                    updateTrend(d.stats);
+                });
+        }
+
+        function updateStats(s) {
+            document.getElementById('stats').innerHTML = `
+                <div class="stat blue"><div class="label">总订单数</div><div class="value">${s.total.toLocaleString()}</div></div>
+                <div class="stat"><div class="label">历史延迟率</div><div class="value">${s.delay_rate}%</div></div>
+                <div class="stat yellow"><div class="label">实时订单数</div><div class="value">${s.realtime_count}</div></div>
+                <div class="stat red"><div class="label">高风险订单</div><div class="value">${s.high_risk}</div></div>
+                <div class="stat ${s.low_inventory > 0 ? 'red' : 'green'}"><div class="label">库存预警</div><div class="value">${s.low_inventory}</div></div>
+            `;
+            document.getElementById('statusText').textContent = `系统运行中 · 实时${s.realtime_count}条 · 高风险${s.high_risk}条`;
+        }
+
+        function updateSuppliers(data) {
+            let h = '';
+            data.forEach(d => {
+                let c = d.risk > 0.5 ? 'badge-high' : (d.risk > 0.3 ? 'badge-mid' : 'badge-low');
+                h += `<tr><td>${d.name}</td><td>${d.region}</td><td><span class="badge ${c}">${(d.risk*100).toFixed(0)}%</span></td><td>${d.count}</td></tr>`;
+            });
+            document.getElementById('supplierBody').innerHTML = h || '<tr><td colspan="4">等待数据...</td></tr>';
+        }
+
+        function updateOrders(data) {
+            let h = '';
+            data.forEach(d => {
+                let c = d.level === '高' ? 'badge-high' : (d.level === '中' ? 'badge-mid' : 'badge-low');
+                h += `<tr class="${d.level==='高'?'flash':''}"><td>${d.time}</td><td>${d.part}</td><td>${d.supplier_short}</td><td><span class="badge ${c}">${d.risk_pct}%</span></td></tr>`;
+            });
+            document.getElementById('orderBody').innerHTML = h || '<tr><td colspan="4">⏳ 等待新订单...</td></tr>';
+        }
+
+        function updateAlerts(data) {
+            let h = '';
+            data.forEach(d => {
+                let cls = d.level === '严重' ? 'alert' : 'alert warn';
+                h += `<div class="${cls}"><div class="time">[${d.time}] ${d.type}</div><div class="msg">${d.content}</div></div>`;
+            });
+            document.getElementById('alertsBody').innerHTML = h || '<div style="color:#3fb950;text-align:center;padding:20px;">✅ 暂无报警</div>';
+        }
+
+        function updateInventory(data) {
+            let h = '';
+            data.forEach(d => {
+                let c = d.status === '缺货' ? 'badge-high' : (d.status === '偏低' ? 'badge-mid' : 'badge-low');
+                h += `<tr><td>${d.part}</td><td>${d.current}</td><td>${d.safety}</td><td><span class="badge ${c}">${d.status}</span></td></tr>`;
+            });
+            document.getElementById('invBody').innerHTML = h;
+        }
+
+        function drawRegionChart(data) {
+            let ctx = document.getElementById('regionChart').getContext('2d');
+            if (regionChart) regionChart.destroy();
+            regionChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: data.map(d => d.region),
+                    datasets: [{
+                        label: '平均风险 %',
+                        data: data.map(d => (d.risk * 100).toFixed(1)),
+                        backgroundColor: ['#f8514966','#d2991d66','#58a6ff66','#3fb95066','#a371f766','#8b949e66'],
+                        borderColor: ['#f85149','#d2991d','#58a6ff','#3fb950','#a371f7','#8b949e'],
+                        borderWidth: 1,
+                        borderRadius: 4
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        y: { grid: { color: '#21262d' }, ticks: { color: '#8b949e', callback: v => v + '%' } },
+                        x: { ticks: { color: '#8b949e', font: { size: 10 } } }
+                    }
+                }
+            });
+        }
+
+        function drawTransportChart(data) {
+            let ctx = document.getElementById('transportChart').getContext('2d');
+            if (transportChart) transportChart.destroy();
+            transportChart = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: data.map(d => d.name),
+                    datasets: [{
+                        data: data.map(d => d.count),
+                        backgroundColor: ['#58a6ff', '#d2991d', '#3fb950'],
+                        borderColor: '#161b22',
+                        borderWidth: 2
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    plugins: { legend: { position: 'bottom', labels: { color: '#8b949e', padding: 15, font: { size: 11 } } } }
+                }
+            });
+        }
+
+        function updateTrend(stats) {
+            riskHistory.push(stats.high_risk);
+            if (riskHistory.length > 30) riskHistory.shift();
+            let ctx = document.getElementById('trendChart').getContext('2d');
+            if (trendChart) trendChart.destroy();
+            trendChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: riskHistory.map((_, i) => i + 1),
+                    datasets: [{
+                        label: '高风险订单数',
+                        data: riskHistory,
+                        borderColor: '#f85149',
+                        backgroundColor: 'rgba(248,81,73,0.1)',
+                        fill: true,
+                        tension: 0.3,
+                        pointRadius: 1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    plugins: { legend: { labels: { color: '#8b949e' } } },
+                    scales: {
+                        y: { grid: { color: '#21262d' }, ticks: { color: '#8b949e' } },
+                        x: { ticks: { color: '#8b949e' } }
+                    }
+                }
+            });
+        }
+
+        refresh();
+        setInterval(refresh, 2000);
+    </script>
+</body>
+</html>
